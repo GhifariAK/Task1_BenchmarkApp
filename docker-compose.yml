@@ -1,0 +1,108 @@
+version: '3.8'
+
+services:
+  # ----------------------------------------------------------------
+  # 1. DATABASE SERVICE (MySQL)
+  # ----------------------------------------------------------------
+  db:
+    image: mysql:8.0
+    container_name: benchmark_db
+    restart: always
+    environment:
+      MYSQL_ROOT_PASSWORD: root        # Password root database
+      MYSQL_DATABASE: processing_db    # Nama database HARUS processing_db
+    ports:
+      - "3307:3306"
+    volumes:
+      # PENTING: Docker akan mengambil file init.sql dari folder D:\Benchmark-App
+      # dan menjalankannya otomatis untuk mengisi tabel & data.
+      - ./init.sql:/docker-entrypoint-initdb.d/init.sql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    deploy:
+      resources:
+        limits:
+          cpus: '2.0'      # Jatah: 2 Core
+          memory: 1G       # Jatah: 2 GB RAM
+
+  # ----------------------------------------------------------------
+  # 2. GO APPLICATION
+  # ----------------------------------------------------------------
+  go-app:
+    build: ./go-app
+    container_name: benchmark_go
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      # Variabel ini akan dibaca oleh os.Getenv di Go
+      DB_HOST: db
+      DB_PORT: 3306
+      DB_USER: root
+      DB_PASS: root
+      DB_NAME: processing_db
+    deploy:
+      resources:
+        limits:
+          cpus: '3.0'      # Jatah: 3 Core
+          memory: 2G
+    volumes:
+    # Ini memetakan folder data di laptop ke dalam container
+      - ./data:/app/data
+    ports:
+      - "9000:9000"
+
+
+  # ----------------------------------------------------------------
+  # 3. RUST APPLICATION
+  # ----------------------------------------------------------------
+  rust-app:
+    build: ./rust-app
+    container_name: benchmark_rust
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      # Variabel ini akan dibaca oleh std::env di Rust
+      DB_HOST: db
+      DB_PORT: 3306
+      DB_USER: root
+      DB_PASS: root
+      DB_NAME: processing_db
+    deploy:
+      resources:
+        limits:
+          cpus: '3.0'      # Jatah: 3 Core
+          memory: 2G
+    volumes:
+      - ./data:/app/data
+    ports:
+      - "9000:9000"
+
+  # ----------------------------------------------------------------
+  # 4. ELIXIR APPLICATION
+  # ----------------------------------------------------------------
+  elixir-app:
+    build: ./elixir-app
+    container_name: benchmark_elixir
+    depends_on:
+      - db
+    environment:
+      # Variabel ini akan dibaca oleh System.get_env di Elixir
+      DB_HOST: db
+      DB_PORT: 3306
+      DB_USER: root
+      DB_PASS: root
+      DB_NAME: processing_db
+    deploy:
+      resources:
+        limits:
+          cpus: '3.0'      # Jatah: 3 Core
+          memory: 2G
+    volumes:
+      - ./data:/app/data
+    ports:
+      - "9000:9000"

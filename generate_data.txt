@@ -1,0 +1,79 @@
+package main
+
+import (
+	"encoding/csv"
+	"fmt"
+	"math/rand"
+	"os"
+	"strconv"
+	"time"
+)
+
+func main() {
+	// KONFIGURASI TARGET
+	const targetRecords = 20000000 // 1 Juta Data
+
+	fmt.Printf("🔄 Generating %d records (ULTRA MASSIVE CSV data)...\n", targetRecords)
+	start := time.Now()
+
+	// Buat folder jika belum ada
+	os.MkdirAll("data/csv", 0755)
+
+	// Buat file
+	file, err := os.Create("data/csv/large_users.csv")
+	if err != nil {
+		panic(err)
+	}
+	defer file.Close()
+
+	writer := csv.NewWriter(file)
+	defer writer.Flush()
+
+	// Tulis Header
+	writer.Write([]string{"name", "age", "email", "city", "status"})
+
+	// Data Sumber
+	firstNames := []string{"John", "Jane", "Michael", "Sarah", "David", "Emma", "Robert", "Olivia", "James", "Sophia", "William", "Isabella", "Richard", "Ava", "Joseph", "Mia", "Charles", "Charlotte", "Christopher", "Amelia"}
+	lastNames := []string{"Smith", "Johnson", "Williams", "Brown", "Jones", "Garcia", "Miller", "Davis", "Rodriguez", "Martinez", "Hernandez", "Lopez", "Gonzalez", "Wilson", "Anderson", "Thomas", "Taylor", "Moore", "Jackson", "Martin"}
+	cities := []string{"Jakarta", "Bandung", "Surabaya", "Medan", "Yogyakarta", "Makassar", "Palembang", "Semarang", "Depok", "Manado", "Tangerang", "Bogor", "Balikpapan", "Pontianak", "Banjarmasin"}
+	statuses := []string{"active", "inactive", "pending", "suspended"}
+	domains := []string{"gmail.com", "yahoo.com", "example.com", "outlook.com", "zoho.com"}
+
+	rand.Seed(time.Now().UnixNano())
+
+	// Loop sampai target tercapai
+	for i := 1; i <= targetRecords; i++ {
+		firstName := firstNames[rand.Intn(len(firstNames))]
+		lastName := lastNames[rand.Intn(len(lastNames))]
+		age := rand.Intn(60) + 18 // Age 18-77
+		city := cities[rand.Intn(len(cities))]
+		status := statuses[rand.Intn(len(statuses))]
+
+		name := firstName + " " + lastName
+		// Email dibuat unik dengan index i
+		email := fmt.Sprintf("user_%d@%s", i, domains[rand.Intn(len(domains))])
+
+		// Tulis baris
+		// Error handling dihilangkan biar ngebut, tapi aman karena buffer
+		writer.Write([]string{name, strconv.Itoa(age), email, city, status})
+
+		// Progress Indicator (Setiap 1 juta record / 5%)
+		if i%1000000 == 0 {
+			percent := float64(i) / float64(targetRecords) * 100
+			elapsed := time.Since(start)
+			fmt.Printf("  ✓ Progress: %d records (%.0f%%) - Time: %v\n", i, percent, elapsed.Round(time.Second))
+		}
+	}
+
+	// Flush sisa buffer ke disk
+	writer.Flush()
+
+	elapsed := time.Since(start)
+	fileInfo, _ := file.Stat()
+	fileSizeMB := fileInfo.Size() / (1024 * 1024)
+
+	fmt.Printf("\n✅ SELESAI! Berhasil generate %d data.\n", targetRecords)
+	fmt.Printf("📂 Ukuran File Akhir: ~%d MB\n", fileSizeMB)
+	fmt.Printf("⏱️  Total Waktu: %v\n", elapsed)
+	fmt.Printf("📁 Lokasi: data/csv/large_users.csv\n")
+}

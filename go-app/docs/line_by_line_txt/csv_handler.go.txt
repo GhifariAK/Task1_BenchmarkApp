@@ -1,0 +1,351 @@
+package main
+// Declares this file is part of the main package for the executable.
+
+import (
+// Starts the import block.
+	"container/heap"
+// Imports heap utilities for top-N selection.
+	"crypto/sha256"
+// Imports SHA-256 hashing for CPU-heavy work.
+	"encoding/binary"
+// Imports binary helpers to read hash bytes as numbers.
+	"encoding/csv"
+// Imports CSV reader to parse the file.
+	"encoding/json"
+// Imports JSON encoder for HTTP response.
+	"io"
+// Imports I/O helpers to detect EOF.
+	"net/http"
+// Imports HTTP server types for handler and response.
+	"os"
+// Imports file operations to open the CSV.
+	"sort"
+// Imports sorting utilities for top results.
+	"strconv"
+// Imports string-int conversion helpers.
+	"time"
+// Imports time measurement utilities.
+)
+// Ends the import block.
+
+// ProcessCSVCPUBound reads CSV and performs multiple CPU-heavy steps in one pass.
+// Comment describing the handler behavior.
+func ProcessCSVCPUBound(w http.ResponseWriter, r *http.Request) {
+// Declares the HTTP handler; w is response writer, r is request.
+	start := time.Now()
+// Captures start time for total processing duration.
+
+	cityFilter := r.URL.Query().Get("city")
+// Reads city filter from query; type string.
+	statusFilter := r.URL.Query().Get("status")
+// Reads status filter from query; type string.
+
+	cpuWorkIterations := 200
+// Default CPU iterations per row; type int.
+	if valueText := r.URL.Query().Get("work"); valueText != "" {
+// Reads work query param when provided.
+		if value, err := strconv.Atoi(valueText); err == nil && value > 0 {
+// Parses work to int and validates positive.
+			cpuWorkIterations = value
+// Overrides default CPU iterations.
+		}
+// Ends inner if for work parsing.
+	}
+// Ends work parsing block.
+
+	topCount := 50
+// Default top-N size; type int.
+	if valueText := r.URL.Query().Get("top"); valueText != "" {
+// Reads top query param when provided.
+		if value, err := strconv.Atoi(valueText); err == nil && value > 0 {
+// Parses top to int and validates positive.
+			topCount = value
+// Overrides default top-N size.
+		}
+// Ends inner if for top parsing.
+	}
+// Ends top parsing block.
+
+	file, err := os.Open("data/csv/large_users.csv")
+// Opens CSV file; returns *os.File and error.
+	if err != nil {
+// Checks file open error.
+		http.Error(w, err.Error(), 500)
+// Sends HTTP 500 with error message.
+		return
+// Exits handler on error.
+	}
+// Ends error check.
+	defer file.Close()
+// Ensures file is closed when handler returns.
+
+	// Stream CSV to keep memory usage stable for large files.
+// Comment explaining streaming approach.
+	reader := csv.NewReader(file)
+// Creates CSV reader that streams from file.
+	reader.Read() // skip header
+// Reads and ignores header row.
+
+	var rowsScanned int
+// Counts total rows scanned; type int.
+	var rowsMatched int
+// Counts rows that pass filters; type int.
+	var ageTotal int
+// Accumulates total age for average; type int.
+	ageMin := int(^uint(0) >> 1)
+// Initializes min age to max int using bit trick.
+	ageMax := 0
+// Initializes max age to 0; type int.
+	cityCounts := make(map[string]int)
+// Map of city -> count; key string, value int.
+	statusCounts := make(map[string]int)
+// Map of status -> count; key string, value int.
+	var cpuDigest uint64
+// Accumulator for hash output; type uint64.
+
+	minHeap := &csvTopHeap{}
+// Creates empty heap for top-N selection.
+	heap.Init(minHeap)
+// Initializes heap invariants.
+
+	for {
+// Starts loop to stream CSV rows.
+		record, err := reader.Read()
+// Reads next row as []string.
+		if err == io.EOF {
+// Checks for end-of-file.
+			break
+// Exits loop at EOF.
+		}
+// Ends EOF check.
+		if err != nil {
+// Checks for other read errors.
+			continue
+// Skips bad row and continues.
+		}
+// Ends read error check.
+		if len(record) < 5 {
+// Validates number of columns.
+			continue
+// Skips incomplete rows.
+		}
+// Ends length check.
+
+		rowsScanned++
+// Increments total scanned rows.
+
+		name := record[0]
+// Reads name column; type string.
+		age, err := strconv.Atoi(record[1])
+// Parses age column into int.
+		if err != nil {
+// Checks for invalid age.
+			continue
+// Skips row if age invalid.
+		}
+// Ends age parse check.
+		email := record[2]
+// Reads email column; type string.
+		city := record[3]
+// Reads city column; type string.
+		status := record[4]
+// Reads status column; type string.
+
+		if cityFilter != "" && city != cityFilter {
+// Applies city filter if set.
+			continue
+// Skips row if city does not match.
+		}
+// Ends city filter block.
+		if statusFilter != "" && status != statusFilter {
+// Applies status filter if set.
+			continue
+// Skips row if status does not match.
+		}
+// Ends status filter block.
+
+		rowsMatched++
+// Counts row as matched.
+		ageTotal += age
+// Adds age to total for average.
+		cityCounts[city]++
+// Increments city count.
+		statusCounts[status]++
+// Increments status count.
+
+		if age < ageMin {
+// Updates minimum age when smaller.
+			ageMin = age
+// Stores new min age.
+		}
+// Ends min age check.
+		if age > ageMax {
+// Updates maximum age when larger.
+			ageMax = age
+// Stores new max age.
+		}
+// Ends max age check.
+
+		// Extra CPU work per row to simulate heavy processing.
+// Comment for CPU-bound loop.
+		payload := name + "|" + email + "|" + city + "|" + status + "|" + strconv.Itoa(age)
+// Builds string payload for hashing.
+		for i := 0; i < cpuWorkIterations; i++ {
+// Loops to apply repeated hashing.
+			sum := sha256.Sum256([]byte(payload))
+// Computes SHA-256 hash of payload.
+			cpuDigest ^= binary.LittleEndian.Uint64(sum[:8])
+// XORs first 8 bytes into cpuDigest.
+			payload = strconv.FormatUint(cpuDigest, 16)
+// Converts digest to hex string for next round.
+		}
+// Ends CPU-heavy loop.
+
+		item := csvTopItem{
+// Creates heap item for top-N.
+			Age: age,
+// Sets item age; type int.
+			Row: CSVUser{
+// Builds CSVUser struct.
+				ID:     rowsMatched,
+// ID uses matched row index; type int.
+				Name:   name,
+// Name string.
+				Age:    age,
+// Age int.
+				Email:  email,
+// Email string.
+				City:   city,
+// City string.
+				Status: status,
+// Status string.
+			},
+// Ends CSVUser literal.
+		}
+// Ends csvTopItem literal.
+
+		// Keep only top N ages using a min-heap.
+// Comment for top-N logic.
+		if minHeap.Len() < topCount {
+// Push until heap reaches N.
+			heap.Push(minHeap, item)
+// Inserts item into heap.
+		} else if (*minHeap)[0].Age < age {
+// Replaces smallest if current age is larger.
+			(*minHeap)[0] = item
+// Overwrites min element.
+			heap.Fix(minHeap, 0)
+// Restores heap order.
+		}
+// Ends top-N update.
+	}
+// Ends row processing loop.
+
+	var topResults []CSVUser
+// Slice for top results; type []CSVUser.
+	for minHeap.Len() > 0 {
+// Pops all heap items into slice.
+		item := heap.Pop(minHeap).(csvTopItem)
+// Pops smallest item and type-asserts.
+		topResults = append(topResults, item.Row)
+// Appends row data to results.
+	}
+// Ends heap drain loop.
+	sort.Slice(topResults, func(i, j int) bool {
+// Sorts results by age descending.
+		return topResults[i].Age > topResults[j].Age
+// Comparator: higher age first.
+	})
+// Ends sorting.
+
+	elapsed := time.Since(start)
+// Calculates total elapsed time.
+	avgAge := 0
+// Initializes average age; type int.
+	if rowsMatched > 0 {
+// Avoids divide-by-zero.
+		avgAge = ageTotal / rowsMatched
+// Computes average age (int division).
+	} else {
+// Handles case where no rows matched.
+		ageMin = 0
+// Sets min age to 0.
+		ageMax = 0
+// Sets max age to 0.
+	}
+// Ends average calculation.
+
+	result := map[string]interface{}{
+// Builds response map with mixed types.
+		"scanned_records":  rowsScanned,
+// Total scanned rows; int.
+		"filtered_records": rowsMatched,
+// Filtered rows; int.
+		"avg_age":          avgAge,
+// Average age; int.
+		"min_age":          ageMin,
+// Minimum age; int.
+		"max_age":          ageMax,
+// Maximum age; int.
+		"cities":           cityCounts,
+// City counts map.
+		"statuses":         statusCounts,
+// Status counts map.
+		"cpu_work":         cpuWorkIterations,
+// CPU iterations per row; int.
+		"cpu_digest":       cpuDigest,
+// Final digest; uint64.
+		"top":              topResults,
+// Top-N rows by age.
+		"time_ms":          elapsed.Milliseconds(),
+// Total time in ms.
+	}
+// Ends response map.
+
+	w.Header().Set("Content-Type", "application/json")
+// Sets response content type to JSON.
+	data, _ := json.MarshalIndent(result, "", "  ")
+// Encodes result as pretty JSON; ignores error.
+	w.Write(data)
+// Writes response body.
+}
+// Ends ProcessCSVCPUBound.
+
+type csvTopItem struct {
+// Defines heap item struct.
+	Age int
+// Age used for ordering; int.
+	Row CSVUser
+// Full row data; CSVUser struct.
+}
+// Ends csvTopItem.
+
+type csvTopHeap []csvTopItem
+// Defines heap type as slice of csvTopItem.
+
+func (h csvTopHeap) Len() int           { return len(h) }
+// Returns heap length; int.
+func (h csvTopHeap) Less(i, j int) bool { return h[i].Age < h[j].Age }
+// Defines min-heap ordering by Age.
+func (h csvTopHeap) Swap(i, j int)      { h[i], h[j] = h[j], h[i] }
+// Swaps elements at i and j.
+func (h *csvTopHeap) Push(x interface{}) {
+// Pushes new item onto heap; pointer receiver.
+	*h = append(*h, x.(csvTopItem))
+// Type-asserts and appends item.
+}
+// Ends Push.
+func (h *csvTopHeap) Pop() interface{} {
+// Pops item from heap; pointer receiver.
+	old := *h
+// Copies slice.
+	n := len(old)
+// Gets length.
+	item := old[n-1]
+// Takes last item.
+	*h = old[:n-1]
+// Shrinks slice.
+	return item
+// Returns removed item.
+}
+// Ends Pop.

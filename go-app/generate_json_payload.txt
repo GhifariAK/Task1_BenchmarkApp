@@ -1,0 +1,89 @@
+package main
+
+import (
+	"bufio"
+	"flag"
+	"fmt"
+	"os"
+)
+
+func main() {
+	outPath := flag.String("out", "data/json/json_payload.json", "output file path")
+	array1Count := flag.Int("array1", 1_000_000, "number of items in array1")
+	array2Count := flag.Int("array2", 1_000_000, "number of items in array2")
+	targetMB := flag.Int64("target_mb", 0, "approximate total file size in MB (split 50/50 between arrays)")
+	flag.Parse()
+
+	file, err := os.Create(*outPath)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "failed to create file: %v\n", err)
+		os.Exit(1)
+	}
+	defer file.Close()
+
+	writer := bufio.NewWriterSize(file, 1024*1024)
+	defer writer.Flush()
+
+	bytesWritten := int64(0)
+	write := func(s string) {
+		b := []byte(s)
+		_, _ = writer.Write(b)
+		bytesWritten += int64(len(b))
+	}
+
+	write("{\n  \"array1\": [")
+
+	id := 1
+	if *targetMB > 0 {
+		targetBytes := *targetMB * 1024 * 1024
+		halfBytes := targetBytes / 2
+		id, bytesWritten = writeArrayByTarget(write, id, halfBytes, bytesWritten)
+
+		write("],\n  \"array2\": [")
+		_, bytesWritten = writeArrayByTarget(write, id, targetBytes, bytesWritten)
+	} else {
+		id = writeArrayByCount(write, id, *array1Count)
+		write("],\n  \"array2\": [")
+		_ = writeArrayByCount(write, id, *array2Count)
+	}
+
+	write("]\n}\n")
+
+	_ = writer.Flush()
+	fmt.Printf("wrote %d bytes to %s\n", bytesWritten, *outPath)
+}
+
+func writeArrayByCount(write func(string), startID int, count int) int {
+	first := true
+	id := startID
+	for i := 0; i < count; i++ {
+		if !first {
+			write(",")
+		}
+		first = false
+		write(itemJSON(id))
+		id++
+	}
+	return id
+}
+
+func writeArrayByTarget(write func(string), startID int, targetBytes int64, bytesWritten int64) (int, int64) {
+	first := true
+	id := startID
+	for bytesWritten < targetBytes {
+		if !first {
+			write(",")
+		}
+		first = false
+		payload := itemJSON(id)
+		write(payload)
+		bytesWritten += int64(len(payload))
+		id++
+	}
+	return id, bytesWritten
+}
+
+func itemJSON(id int) string {
+	age := 18 + (id % 60)
+	return fmt.Sprintf("{\"id\":%d,\"name\":\"User-%d\",\"age\":%d}", id, id, age)
+}

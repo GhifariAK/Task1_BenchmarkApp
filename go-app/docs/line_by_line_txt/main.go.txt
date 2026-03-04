@@ -1,0 +1,48 @@
+package main
+// Declares this file as part of the main package.
+
+import (
+// Starts the import block.
+	"fmt"
+// Imports formatting for console output.
+	"log"
+// Imports logging utilities.
+	"net/http"
+// Imports HTTP server components. 
+
+	"github.com/gorilla/mux"
+// Imports Gorilla Mux router.
+)
+// Ends import block.
+
+func main() {
+// Program entry point.
+	// Init db connection pool.
+// Comment for database initialization.
+	InitDB()
+// Initializes database connection and schema.
+
+	r := mux.NewRouter()
+// Creates router instance.
+
+	// CSV processing (CPU-bound).
+// Comment for CSV route.
+	r.HandleFunc("/csv/process", ProcessCSVCPUBound).Methods("GET")
+// Registers GET route for CSV handler.
+
+	// JSON processing (CPU-bound).
+// Comment for JSON route.
+	r.HandleFunc("/json/process", ProcessJSONHeavy).Methods("POST")
+// Registers POST route for JSON handler.
+
+	// DB complex report (IO-bound).
+// Comment for DB report route.
+	r.HandleFunc("/reports/complex-io", ReportComplexIOBound).Methods("GET")
+// Registers GET route for DB report handler.
+
+	fmt.Println("Server running at :9000")
+// Prints startup message to console.
+	log.Fatal(http.ListenAndServe(":9000", r))
+// Starts server; exits if error occurs.
+}
+// Ends main.

@@ -1,0 +1,336 @@
+package main
+// Declares this file as part of the main package.
+
+import (
+// Starts the import block.
+	"encoding/json"
+// Imports JSON encoding/decoding.
+	"fmt"
+// Imports formatting utilities.
+	"net/http"
+// Imports HTTP types for handler.
+	"sort"
+// Imports sorting utilities.
+	"strconv"
+// Imports string-int conversion.
+	"time"
+// Imports time measurement utilities.
+)
+// Ends import block.
+
+// ProcessJSONHeavy runs compare, merge, and window aggregation.
+// Comment describing the JSON handler.
+func ProcessJSONHeavy(w http.ResponseWriter, r *http.Request) {
+// Declares HTTP handler with response writer and request.
+	start := time.Now()
+// Captures start time for total duration.
+
+	// Window size controls how IDs are grouped into buckets.
+// Comment for window size meaning.
+	windowSize := 1000
+// Default window size; type int.
+	if valueText := r.URL.Query().Get("window"); valueText != "" {
+// Reads window query param if provided.
+		if value, err := strconv.Atoi(valueText); err == nil && value > 0 {
+// Parses and validates window size.
+			windowSize = value
+// Overrides default window size.
+		}
+// Ends inner if.
+	}
+// Ends window size parsing.
+
+	var payload JSONPayload
+// Declares payload struct to receive JSON body.
+	if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+// Decodes JSON body into payload.
+		http.Error(w, "invalid JSON", 400)
+// Sends HTTP 400 for invalid JSON.
+		return
+// Exits handler on error.
+	}
+// Ends JSON decode check.
+
+	leftItems := payload.Array1
+// Assigns array1 to local variable.
+	rightItems := payload.Array2
+// Assigns array2 to local variable.
+
+	// Phase 1: compare IDs across arrays.
+// Comment for compare phase.
+	compareStart := time.Now()
+// Records compare phase start time.
+	rightIDSet := make(map[string]bool)
+// Map for IDs from array2; key string, value bool.
+	for _, item := range rightItems {
+// Iterates over array2 items.
+		if id, ok := item["id"]; ok {
+// Checks if id field exists.
+			rightIDSet[toString(id)] = true
+// Converts id to string and records it.
+		}
+// Ends id check.
+	}
+// Ends array2 loop.
+
+	matchedIDs := make([]string, 0)
+// Slice to store matching IDs.
+	for _, item := range leftItems {
+// Iterates over array1 items.
+		if id, ok := item["id"]; ok {
+// Reads id if present.
+			if rightIDSet[toString(id)] {
+// Checks if id also exists in array2.
+				matchedIDs = append(matchedIDs, toString(id))
+// Adds matching id to slice.
+			}
+// Ends match check.
+		}
+// Ends id presence check.
+	}
+// Ends array1 loop.
+	compareElapsed := time.Since(compareStart)
+// Calculates compare phase duration.
+
+	// Phase 2: merge arrays by ID, keeping first occurrence.
+// Comment for merge phase.
+	mergeStart := time.Now()
+// Records merge phase start.
+	mergedByID := make(map[string]map[string]interface{})
+// Map from id string to item map.
+	for _, item := range leftItems {
+// Iterates over array1 items.
+		if id, ok := item["id"]; ok {
+// Reads id if present.
+			mergedByID[toString(id)] = item
+// Stores item in map.
+		}
+// Ends id check.
+	}
+// Ends array1 loop.
+	for _, item := range rightItems {
+// Iterates over array2 items.
+		if id, ok := item["id"]; ok {
+// Reads id if present.
+			idStr := toString(id)
+// Converts id to string once.
+			if _, exists := mergedByID[idStr]; !exists {
+// Inserts if id not already in map.
+				mergedByID[idStr] = item
+// Adds new item.
+			}
+// Ends existence check.
+		}
+// Ends id check.
+	}
+// Ends array2 loop.
+
+	mergedItems := make([]map[string]interface{}, 0, len(mergedByID))
+// Slice of merged items with preallocated capacity.
+	for _, item := range mergedByID {
+// Iterates over map values.
+		mergedItems = append(mergedItems, item)
+// Appends each merged item to slice.
+	}
+// Ends map iteration.
+	mergeElapsed := time.Since(mergeStart)
+// Calculates merge phase duration.
+
+	// Phase 3: window aggregation over merged items.
+// Comment for window aggregation.
+	windowStart := time.Now()
+// Records window phase start.
+	bucketStats := make(map[int]*windowAgg)
+// Map of bucket index to aggregation struct.
+	for _, item := range mergedItems {
+// Iterates over merged items.
+		id := parseIntValue(item["id"])
+// Parses id to int for bucketing.
+		bucket := 0
+// Initializes bucket index.
+		if id > 0 {
+// Only bucket positive IDs.
+			bucket = (id - 1) / windowSize
+// Computes bucket index.
+		}
+// Ends bucket calculation.
+		stat := bucketStats[bucket]
+// Gets bucket aggregation if exists.
+		if stat == nil {
+// Initializes aggregation if missing.
+			stat = &windowAgg{MinAge: 999}
+// Sets default MinAge high.
+			bucketStats[bucket] = stat
+// Stores new aggregation in map.
+		}
+// Ends nil check.
+		stat.Count++
+// Increments bucket count.
+		age := parseIntValue(item["age"])
+// Parses age to int.
+		stat.TotalAge += age
+// Adds age to total.
+		if age < stat.MinAge {
+// Updates min age if smaller.
+			stat.MinAge = age
+// Stores new minimum.
+		}
+// Ends min check.
+		if age > stat.MaxAge {
+// Updates max age if larger.
+			stat.MaxAge = age
+// Stores new maximum.
+		}
+// Ends max check.
+	}
+// Ends merged items loop.
+
+	windowList := make([]map[string]interface{}, 0, len(bucketStats))
+// Slice for window summaries.
+	for bucket, stat := range bucketStats {
+// Iterates over bucket stats.
+		avg := 0
+// Default average age.
+		if stat.Count > 0 {
+// Avoids divide-by-zero.
+			avg = stat.TotalAge / stat.Count
+// Computes average (int division).
+		}
+// Ends average block.
+		startID := bucket*windowSize + 1
+// Computes first ID in bucket.
+		endID := (bucket + 1) * windowSize
+// Computes last ID in bucket.
+		windowList = append(windowList, map[string]interface{}{
+// Appends bucket summary map.
+			"bucket":   bucket,
+// Bucket index.
+			"start_id": startID,
+// Start ID in bucket.
+			"end_id":   endID,
+// End ID in bucket.
+			"count":    stat.Count,
+// Count of items.
+			"min_age":  stat.MinAge,
+// Minimum age.
+			"max_age":  stat.MaxAge,
+// Maximum age.
+			"avg_age":  avg,
+// Average age.
+		})
+// Ends map literal.
+	}
+// Ends bucket loop.
+	sort.Slice(windowList, func(i, j int) bool {
+// Sorts by bucket index.
+		return windowList[i]["bucket"].(int) < windowList[j]["bucket"].(int)
+// Comparator using type assertion to int.
+	})
+// Ends sorting.
+	windowElapsed := time.Since(windowStart)
+// Calculates window phase duration.
+
+	result := map[string]interface{}{
+// Builds response map.
+		"operation":       "heavy",
+// Label describing operation.
+		"array1_count":    len(leftItems),
+// Count of array1 items.
+		"array2_count":    len(rightItems),
+// Count of array2 items.
+		"matched_count":   len(matchedIDs),
+// Count of matched IDs.
+		"merged_count":    len(mergedItems),
+// Count of merged items.
+		"window_size":     windowSize,
+// Window size used.
+		"windows":         windowList,
+// List of window summaries.
+		"time_compare_ms": compareElapsed.Milliseconds(),
+// Compare phase time in ms.
+		"time_merge_ms":   mergeElapsed.Milliseconds(),
+// Merge phase time in ms.
+		"time_window_ms":  windowElapsed.Milliseconds(),
+// Window phase time in ms.
+		"time_total_ms":   time.Since(start).Milliseconds(),
+// Total handler time in ms.
+	}
+// Ends response map.
+
+	w.Header().Set("Content-Type", "application/json")
+// Sets response content type.
+	data, _ := json.MarshalIndent(result, "", "  ")
+// Encodes JSON with indentation.
+	w.Write(data)
+// Writes response body.
+}
+// Ends ProcessJSONHeavy.
+
+// Helper function to convert interface{} to string
+// Comment describing toString.
+func toString(v interface{}) string {
+// Converts interface{} to string.
+	switch val := v.(type) {
+// Switches by dynamic type.
+	case float64:
+// JSON numbers decode to float64.
+		return fmt.Sprintf("%.0f", val)
+// Formats float without decimals.
+	case string:
+// String case.
+		return val
+// Returns string as-is.
+	case int:
+// Int case.
+		return fmt.Sprintf("%d", val)
+// Formats int as string.
+	default:
+// Fallback for other types.
+		b, _ := json.Marshal(v)
+// Marshals value to JSON string.
+		return string(b)
+// Returns JSON-encoded string.
+	}
+// Ends switch.
+}
+// Ends toString.
+
+type windowAgg struct {
+// Aggregation struct for each bucket.
+	Count    int
+// Number of items; int.
+	TotalAge int
+// Sum of ages; int.
+	MinAge   int
+// Minimum age; int.
+	MaxAge   int
+// Maximum age; int.
+}
+// Ends windowAgg.
+
+func parseIntValue(v interface{}) int {
+// Converts interface{} to int safely.
+	switch val := v.(type) {
+// Switches on dynamic type.
+	case int:
+// Int case.
+		return val
+// Returns int as-is.
+	case float64:
+// Float case from JSON.
+		return int(val)
+// Converts float64 to int.
+	case string:
+// String case.
+		if n, err := strconv.Atoi(val); err == nil {
+// Parses numeric string to int.
+			return n
+// Returns parsed int.
+		}
+// Ends parse check.
+	}
+// Ends switch.
+	return 0
+// Returns 0 when conversion fails.
+}
+// Ends parseIntValue.

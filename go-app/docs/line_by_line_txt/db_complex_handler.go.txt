@@ -1,0 +1,122 @@
+package main
+// Declares this file as part of the main package.
+
+import (
+// Import block for required packages.
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strconv"
+	"time"
+)
+// End import block.
+
+// ReportIOHandler runs DB queries plus file I/O loops in one request (IO-bound).
+// This handler simulates IO-bound workload by combining repeated file reading (io_rounds) and repeated DB query sets (db_rounds).
+func ReportIOHandler(w http.ResponseWriter, r *http.Request) {
+// Declares the HTTP handler function.
+	startTime := time.Now()
+// Captures start time for total duration.
+
+	// Query parameters with safe defaults.
+	maxResults := 10
+// Default limit for results; int.
+	if valueText := r.URL.Query().Get("limit"); valueText != "" {
+		 if value, err := strconv.Atoi(valueText); err == nil && value > 0 {
+			  maxResults = value
+		 }
+	}
+
+	minOrderCount := 3
+// Default minimum order count; int.
+	if valueText := r.URL.Query().Get("min_orders"); valueText != "" {
+		 if value, err := strconv.Atoi(valueText); err == nil && value > 0 {
+			  minOrderCount = value
+		 }
+	}
+
+	categoryFilter := r.URL.Query().Get("category")
+// Optional category filter; string.
+
+	minRounds := 20
+// Default number of file I/O loops (io_rounds).
+	if valueText := r.URL.Query().Get("io_rounds"); valueText != "" {
+		 if value, err := strconv.Atoi(valueText); err == nil && value > 0 {
+			  minRounds = value
+		 }
+	}
+
+	dbRounds := 2
+// Default number of DB query sets (db_rounds).
+	if valueText := r.URL.Query().Get("db_rounds"); valueText != "" {
+		 if value, err := strconv.Atoi(valueText); err == nil && value > 0 {
+			  dbRounds = value
+		 }
+	}
+
+	ioFileKey := r.URL.Query().Get("io_file")
+// File key for I/O simulation; default "large_users".
+	if ioFileKey == "" {
+		 ioFileKey = "large_users"
+	}
+
+	// Run file I/O loop to simulate IO-bound work.
+	ioStart := time.Now()
+	ioStats, err := runIODelay(ioFileKey, minRounds)
+	if err != nil {
+		 http.Error(w, "io delay failed", 500)
+		 return
+	}
+	ioElapsed := time.Since(ioStart)
+
+	// DB query sets, repeated dbRounds times.
+	var topCustomers []map[string]interface{}
+	var revenueByCity []map[string]interface{}
+	var productPerformance []map[string]interface{}
+	var retention []map[string]interface{}
+	var topElapsedTotal time.Duration
+	var cityElapsedTotal time.Duration
+	var productElapsedTotal time.Duration
+	var retentionElapsedTotal time.Duration
+
+	for round := 1; round <= dbRounds; round++ {
+		 // Query 1: top customers by spend.
+		 stepStart := time.Now()
+		 rows, err := DB.Query(`
+// SQL for top customers by spend.
+
+	// ...existing code for DB queries and result building...
+
+		// Return all results plus per-step timing, including IO stats and rounds.
+		result := map[string]interface{}{
+			 "params": map[string]interface{}{
+				  "limit":      maxResults,
+				  "min_orders": minOrderCount,
+				  "category":   categoryFilter,
+			 },
+			 "io_file":             ioFileKey,
+			 "io_bytes":            ioStats.BytesRead,
+			 "io_loops":            ioStats.Loops,
+			 "io_elapsed_ms":       ioElapsed.Milliseconds(),
+			 "io_rounds":           minRounds,
+			 "db_rounds":           dbRounds,
+			 "top_customers":       topCustomers,
+			 "revenue_by_city":     revenueByCity,
+			 "product_performance": productPerformance,
+			 "user_retention":      retention,
+			 "time_top_ms":         topElapsedTotal.Milliseconds(),
+			 "time_city_ms":        cityElapsedTotal.Milliseconds(),
+			 "time_product_ms":     productElapsedTotal.Milliseconds(),
+			 "time_retention_ms":   retentionElapsedTotal.Milliseconds(),
+			 "time_total_ms":       time.Since(startTime).Milliseconds(),
+		}
+
+		w.Header().Set("Content-Type", "application/json")
+		data, _ := json.MarshalIndent(result, "", "  ")
+		w.Write(data)
+	}
+	// Ends ReportIOHandler.
+		FROM orders o

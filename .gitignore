@@ -1,0 +1,48 @@
+# Environment Variables
+.env
+.env.local
+.env.*.local
+*.env
+
+# Build outputs
+_build/
+/target
+*.o
+*.a
+*.so
+*.out
+
+# Dependencies
+/deps/
+/node_modules/
+cargo.lock
+
+# IDEs
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+*.sublime-workspace
+.DS_Store
+
+# Runtime
+*.log
+erl_crash.dump
+
+# Test coverage
+/cover/
+
+# Temporary files
+/tmp/
+
+# Docker
+.dockerignore
+
+# Data files (large test data - keep in local, don't commit)
+data/csv/*.csv
+data/json/*.json
+
+# OS files
+Thumbs.db
+.DS_Store

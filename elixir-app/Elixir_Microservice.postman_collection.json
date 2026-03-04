@@ -1,0 +1,94 @@
+{
+  "info": {
+    "_postman_id": "elixir-api-testing-collection",
+    "name": "REST API - Elixir Microservice Testing",
+    "description": "Collection for CSV CPU-bound, JSON CPU-bound, and DB complex IO-bound operations",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "CSV Operations (CPU-Bound)",
+      "item": [
+        {
+          "name": "Process CSV (CPU-Bound)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/csv/process?work=200&top=50&city=Jakarta&status=active",
+              "host": ["{{baseUrl}}"],
+              "path": ["csv", "process"],
+              "query": [
+                { "key": "work", "value": "200" },
+                { "key": "top", "value": "50" },
+                { "key": "city", "value": "Jakarta" },
+                { "key": "status", "value": "active" }
+              ]
+            }
+          },
+          "description": "CPU-bound CSV processing with optional filters and work factor"
+        }
+      ]
+    },
+    {
+      "name": "JSON Operations (CPU-Bound)",
+      "item": [
+        {
+          "name": "Process JSON (CPU-Bound)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"array1\": [\n        {\"id\": 1, \"name\": \"A\", \"age\": 23},\n        {\"id\": 2, \"name\": \"B\", \"age\": 31},\n        {\"id\": 3, \"name\": \"C\", \"age\": 28}\n    ],\n    \"array2\": [\n        {\"id\": 2, \"name\": \"B2\", \"age\": 29},\n        {\"id\": 3, \"name\": \"C2\", \"age\": 26},\n        {\"id\": 4, \"name\": \"D\", \"age\": 33}\n    ]\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/json/process?window=1000",
+              "host": ["{{baseUrl}}"],
+              "path": ["json", "process"],
+              "query": [
+                { "key": "window", "value": "1000" }
+              ]
+            }
+          },
+          "description": "Compare, merge, and window aggregation in one heavy request"
+        }
+      ]
+    },
+    {
+      "name": "DB Complex Operations (IO-Bound)",
+      "item": [
+        {
+          "name": "Report - Complex IO",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/reports/complex-io?limit=10&min_orders=3&category=electronics",
+              "host": ["{{baseUrl}}"],
+              "path": ["reports", "complex-io"],
+              "query": [
+                { "key": "limit", "value": "10" },
+                { "key": "min_orders", "value": "3" },
+                { "key": "category", "value": "electronics" }
+              ]
+            }
+          },
+          "description": "Runs 4 heavy queries in one request"
+        }
+      ]
+    }
+  ],
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:9000",
+      "type": "string"
+    }
+  ]
+}

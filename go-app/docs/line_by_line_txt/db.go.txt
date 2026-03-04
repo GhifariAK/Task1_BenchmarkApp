@@ -1,0 +1,197 @@
+package main
+// Declares this file as part of the main package.
+
+import (
+// Starts the import block.
+	"database/sql"
+// Imports SQL database types.
+	"fmt"
+// Imports string formatting utilities.
+	"log"
+// Imports logging utilities. 
+	"os"
+// Imports OS utilities to read environment variables.
+
+	_ "github.com/go-sql-driver/mysql"
+// Imports MySQL driver for side effects.
+	"github.com/joho/godotenv"
+// Imports .env loader.
+)
+// Ends import block.
+
+var DB *sql.DB
+// Global database handle; type *sql.DB.
+
+// Init db connection
+// Comment describing InitDB.
+func InitDB() {
+// Initializes database connection and schema.
+	// Load .env file
+// Comment for env loading.
+	err := godotenv.Load()
+// Loads .env into environment.
+	if err != nil {
+// Checks if .env loading failed.
+		log.Println("Warning: .env file not found, using default values")
+// Logs warning without stopping.
+	}
+// Ends .env check.
+
+	// Read environment variables
+// Comment for env reads.
+	user := getEnv("DB_USER", "root")
+// Reads DB_USER or default; type string.
+	pass := getEnv("DB_PASS", "root")
+// Reads DB_PASS or default; type string.
+	host := getEnv("DB_HOST", "127.0.0.1")
+// Reads DB_HOST or default; type string.
+	port := getEnv("DB_PORT", "3306")
+// Reads DB_PORT or default; type string.
+	dbname := getEnv("DB_NAME", "processing_db")
+// Reads DB_NAME or default; type string.
+
+	// Build DSN dynamically
+// Comment for DSN creation.
+	dsn := fmt.Sprintf("%s:%s@tcp(%s:%s)/%s?parseTime=true", user, pass, host, port, dbname) //
+// Builds DSN string for MySQL driver.
+
+	DB, err = sql.Open("mysql", dsn)
+// Opens database connection pool.
+	if err != nil {
+// Checks for open error.
+		log.Fatal(err)
+// Logs error and exits.
+	}
+// Ends open error check.
+
+	err = DB.Ping()
+// Pings database to verify connection.
+	if err != nil {
+// Checks for ping error.
+		log.Fatal(err)
+// Logs error and exits.
+	}
+// Ends ping error check.
+
+	if err := EnsureSchema(); err != nil {
+// Ensures tables exist; checks error.
+		log.Fatal(err)
+// Logs error and exits.
+	}
+// Ends schema check.
+
+	// Connection pooling configuration
+// Comment for pool settings.
+	DB.SetMaxOpenConns(25)   // Max concurrent open connections
+// Sets max open connections to 25.
+	DB.SetMaxIdleConns(5)    // Keep 5 idle connections ready
+// Sets max idle connections to 5.
+	DB.SetConnMaxLifetime(0) // No lifetime limit
+// Sets connection lifetime to unlimited.
+
+	log.Println("MySQL connected")
+// Logs success message.
+}
+// Ends InitDB.
+
+// EnsureSchema creates core tables and foreign keys if they do not exist.
+// Comment describing EnsureSchema.
+func EnsureSchema() error {
+// Declares schema creation function.
+	statements := []string{
+// Slice of SQL statements.
+		`CREATE TABLE IF NOT EXISTS users (
+			id INT AUTO_INCREMENT PRIMARY KEY,
+			name VARCHAR(100) NOT NULL,
+			age INT NOT NULL,
+			created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+		)`,
+// SQL for users table.
+		`CREATE TABLE IF NOT EXISTS cities (
+			id INT AUTO_INCREMENT PRIMARY KEY,
+			name VARCHAR(100) NOT NULL UNIQUE
+		)`,
+// SQL for cities table.
+		`CREATE TABLE IF NOT EXISTS user_profiles (
+			user_id INT PRIMARY KEY,
+			email VARCHAR(150) NOT NULL,
+			city_id INT NOT NULL,
+			status VARCHAR(20) NOT NULL,
+			created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+			CONSTRAINT fk_profiles_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+			CONSTRAINT fk_profiles_city FOREIGN KEY (city_id) REFERENCES cities(id)
+		)`,
+// SQL for user_profiles table.
+		`CREATE TABLE IF NOT EXISTS products (
+			id INT AUTO_INCREMENT PRIMARY KEY,
+			name VARCHAR(120) NOT NULL,
+			category VARCHAR(80) NOT NULL,
+			price DECIMAL(10,2) NOT NULL
+		)`,
+// SQL for products table.
+		`CREATE TABLE IF NOT EXISTS orders (
+			id INT AUTO_INCREMENT PRIMARY KEY,
+			user_id INT NOT NULL,
+			order_date DATETIME NOT NULL,
+			status VARCHAR(20) NOT NULL,
+			total_amount DECIMAL(12,2) NOT NULL DEFAULT 0,
+			CONSTRAINT fk_orders_user FOREIGN KEY (user_id) REFERENCES users(id),
+			INDEX idx_orders_user_date (user_id, order_date)
+		)`,
+// SQL for orders table.
+		`CREATE TABLE IF NOT EXISTS order_items (
+			id INT AUTO_INCREMENT PRIMARY KEY,
+			order_id INT NOT NULL,
+			product_id INT NOT NULL,
+			qty INT NOT NULL,
+			unit_price DECIMAL(10,2) NOT NULL,
+			CONSTRAINT fk_items_order FOREIGN KEY (order_id) REFERENCES orders(id) ON DELETE CASCADE,
+			CONSTRAINT fk_items_product FOREIGN KEY (product_id) REFERENCES products(id),
+			INDEX idx_items_order (order_id)
+		)`,
+// SQL for order_items table.
+		`CREATE TABLE IF NOT EXISTS payments (
+			id INT AUTO_INCREMENT PRIMARY KEY,
+			order_id INT NOT NULL,
+			method VARCHAR(30) NOT NULL,
+			paid_at DATETIME NOT NULL,
+			amount DECIMAL(12,2) NOT NULL,
+			status VARCHAR(20) NOT NULL,
+			CONSTRAINT fk_payments_order FOREIGN KEY (order_id) REFERENCES orders(id) ON DELETE CASCADE
+		)`,
+// SQL for payments table.
+	}
+// Ends statements slice.
+
+	for _, stmt := range statements {
+// Iterates through statements.
+		if _, err := DB.Exec(stmt); err != nil {
+// Executes SQL statement and checks error.
+			return err
+// Returns error if statement fails.
+		}
+// Ends error check.
+	}
+// Ends loop.
+
+	return nil
+// Returns nil on success.
+}
+// Ends EnsureSchema.
+
+// Helper function to get environment variable with default value
+// Comment describing getEnv.
+func getEnv(key, defaultValue string) string {
+// Returns env var or default.
+	value := os.Getenv(key)
+// Reads environment variable; type string.
+	if value == "" {
+// Checks if env var is empty.
+		return defaultValue
+// Returns default value.
+	}
+// Ends empty check.
+	return value
+// Returns env var value.
+}
+// Ends getEnv.

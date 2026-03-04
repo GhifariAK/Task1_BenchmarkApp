@@ -1,0 +1,45 @@
+package main
+// Declares this file as part of the main package.
+
+// User model for database operations
+// Comment describing the User struct.
+type User struct {
+// Declares User struct type.
+	ID   int    `json:"id"`
+// ID field; type int; JSON key "id".
+	Name string `json:"name"`
+// Name field; type string; JSON key "name".
+	Age  int    `json:"age"`
+// Age field; type int; JSON key "age". 
+}
+// Ends User struct.
+
+// CSVUser model for CSV operations
+// Comment describing CSVUser struct.
+type CSVUser struct {
+// Declares CSVUser struct type.
+	ID     int    `json:"id"`
+// ID field; type int; JSON key "id".
+	Name   string `json:"name"`
+// Name field; type string; JSON key "name".
+	Age    int    `json:"age"`
+// Age field; type int; JSON key "age".
+	Email  string `json:"email"`
+// Email field; type string; JSON key "email".
+	City   string `json:"city"`
+// City field; type string; JSON key "city".
+	Status string `json:"status"`
+// Status field; type string; JSON key "status".
+}
+// Ends CSVUser struct.
+
+// JSONPayload for JSON operations (CPU bound)
+// Comment describing JSONPayload struct.
+type JSONPayload struct {
+// Declares JSONPayload struct type.
+	Array1 []map[string]interface{} `json:"array1"`
+// Array1 field; type slice of object maps; JSON key "array1".
+	Array2 []map[string]interface{} `json:"array2"`
+// Array2 field; type slice of object maps; JSON key "array2".
+}
+// Ends JSONPayload struct.
